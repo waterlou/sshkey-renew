@@ -37,6 +37,15 @@ OLD_STRIPPED=false
 YES_MODE=false
 LOCAL_ONLY=false
 
+# --- Cleanup trap ---
+_cleanup() {
+    if [[ "$OLD_STRIPPED" == true ]] && [[ -n "${OLD_PASSPHRASE-}" ]]; then
+        local bak="${SELECTED_KEY}.${TIMESTAMP}.bak"
+        [[ -f "$bak" ]] && _key_restore_passphrase "$bak" "$OLD_PASSPHRASE" 2>/dev/null
+    fi
+}
+trap _cleanup EXIT
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -347,7 +356,8 @@ step5_rotate_key() {
                 AGENT_LOADED=true
                 log "New key loaded into ssh-agent."
             fi
-            _key_restore_passphrase "$SELECTED_KEY" "$PASSPHRASE"
+            _key_restore_passphrase "$SELECTED_KEY" "$PASSPHRASE" || \
+                warn "Failed to restore new key passphrase; ${SELECTED_KEY} may be unencrypted."
         fi
     else
         echo "You will be prompted for a passphrase for the new key."
@@ -749,6 +759,7 @@ main() {
         if [[ "$OLD_STRIPPED" == true ]] && [[ -n "$OLD_PASSPHRASE" ]]; then
             _key_restore_passphrase "$old_bak" "$OLD_PASSPHRASE" || \
                 warn "Failed to restore old key passphrase on ${old_bak}"
+            unset OLD_PASSPHRASE
         fi
 
         step9_update_agent
