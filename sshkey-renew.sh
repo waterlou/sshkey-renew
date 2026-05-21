@@ -35,6 +35,7 @@ OLD_PASSPHRASE=""
 AGENT_LOADED=false
 OLD_STRIPPED=false
 YES_MODE=false
+LOCAL_ONLY=false
 
 
 # ---------------------------------------------------------------------------
@@ -111,7 +112,8 @@ Options:
                           renewal. Key is temporarily decrypted for step 6, then
                           re-encrypted after.
   -y, --yes              Auto-confirm all prompts (non-interactive mode).
-                          Requires -k and -s to be set.
+                          Requires -k/--key. If -s/--server is also set, proceeds
+                          with remote deployment; otherwise local-only mode.
   -h, --help            Show this help message
 
 If -k/--key is omitted, you will be prompted to select a key.
@@ -247,9 +249,17 @@ step2_get_servers() {
     info "Step 2/11: Enter target server(s)"
     echo "Format: user@host (or user@host:port)"
     echo "Separate multiple servers with spaces."
+    echo "Leave empty for local-only mode (just rotate the key locally)."
     read -r -p $'Servers: ' -a SERVERS
 
-    [[ ${#SERVERS[@]} -gt 0 ]] || die "At least one server is required."
+    if [[ ${#SERVERS[@]} -eq 0 ]]; then
+        if [[ "$YES_MODE" != true ]] && ! confirm "No servers entered. Run in local-only mode?"; then
+            die "Aborted."
+        fi
+        info "Local-only mode — rotating key locally, no remote deployment."
+        REPORT_LINES+=("Local-only mode — no remote deployment")
+        return
+    fi
 
     log "Target servers: ${SERVERS[*]}"
     REPORT_LINES+=("Target servers: ${SERVERS[*]}")
@@ -362,7 +372,38 @@ step5_rotate_key() {
 }
 
 # ---------------------------------------------------------------------------
-# STEP 6 — Update remote authorized_keys
+# STEP 6 (local-only) — Print new key and manual instructions
+# ---------------------------------------------------------------------------
+step6_local_only() {
+    local pub_content
+    pub_content=$(cat "$NEW_KEY_PUB")
+    echo ""
+    info "--- Local Rotation Complete ---"
+    echo ""
+    echo "============================================"
+    echo "  NEW PUBLIC KEY"
+    echo "============================================"
+    echo ""
+    echo "$pub_content"
+    echo ""
+    echo "============================================"
+    echo "  MANUAL DEPLOYMENT"
+    echo "============================================"
+    echo ""
+    echo "Add the public key above to:"
+    echo ""
+    echo "  GitHub:    https://github.com/settings/keys"
+    echo "  GitLab:    https://gitlab.com/-/profile/keys"
+    echo "  Server:    append to ~/.ssh/authorized_keys"
+    echo ""
+    echo "Command for servers:"
+    echo "  ssh USER@HOST \"mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${pub_content}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys\""
+    echo ""
+    REPORT_LINES+=("Local-only mode — new key printed above")
+}
+
+# ---------------------------------------------------------------------------
+# STEP 6 (remote) — Update remote authorized_keys
 # ---------------------------------------------------------------------------
 step6_update_remote() {
     echo ""
@@ -663,7 +704,6 @@ main() {
 
     if [[ "$YES_MODE" == true ]]; then
         [[ -n "$CLI_KEY" ]] || die "-y requires -k/--key to be set."
-        [[ ${#SERVERS[@]} -gt 0 ]] || die "-y requires -s/--server to be set."
     fi
 
     if [[ -n "$CLI_KEY" ]]; then
@@ -679,32 +719,42 @@ main() {
         REPORT_LINES+=("Target servers: ${SERVERS[*]}")
     fi
 
-    step3_test_connectivity
-    step4_contingency_check
-    step5_rotate_key
+    if [[ ${#SERVERS[@]} -eq 0 ]]; then
+        LOCAL_ONLY=true
+    fi
 
-    # Decrypt old key for step 6 if -o was provided
-    local old_bak="${SELECTED_KEY}.${TIMESTAMP}.bak"
-    if [[ -n "$OLD_PASSPHRASE" ]]; then
-        if _key_strip_passphrase "$old_bak" "$OLD_PASSPHRASE"; then
-            OLD_STRIPPED=true
-            log "Old key passphrase stripped for step 6."
-        else
-            warn "Failed to decrypt old key with provided -o passphrase."
+    if [[ "$LOCAL_ONLY" == true ]]; then
+        step5_rotate_key
+        step6_local_only
+        step9_update_agent
+        step11_report
+    else
+        step3_test_connectivity
+        step4_contingency_check
+        step5_rotate_key
+
+        local old_bak="${SELECTED_KEY}.${TIMESTAMP}.bak"
+        if [[ -n "$OLD_PASSPHRASE" ]]; then
+            if _key_strip_passphrase "$old_bak" "$OLD_PASSPHRASE"; then
+                OLD_STRIPPED=true
+                log "Old key passphrase stripped for step 6."
+            else
+                warn "Failed to decrypt old key with provided -o passphrase."
+            fi
         fi
-    fi
 
-    step6_update_remote
-    step7_test_access
+        step6_update_remote
+        step7_test_access
 
-    # Re-encrypt old key if we stripped it
-    if [[ "$OLD_STRIPPED" == true ]] && [[ -n "$OLD_PASSPHRASE" ]]; then
-        _key_restore_passphrase "$old_bak" "$OLD_PASSPHRASE" || \
-            warn "Failed to restore old key passphrase on ${old_bak}"
+        if [[ "$OLD_STRIPPED" == true ]] && [[ -n "$OLD_PASSPHRASE" ]]; then
+            _key_restore_passphrase "$old_bak" "$OLD_PASSPHRASE" || \
+                warn "Failed to restore old key passphrase on ${old_bak}"
+        fi
+
+        step9_update_agent
+        step10_cleanup
+        step11_report
     fi
-    step9_update_agent
-    step10_cleanup
-    step11_report
 
     echo ""
     echo -e "${GREEN}============================================${NC}"

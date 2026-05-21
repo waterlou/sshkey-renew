@@ -25,10 +25,12 @@ Options:
 | `-s, --server <host>` | Target server(s); can be repeated or space-separated |
 | `-p, --passphrase <pw>` | Passphrase for the new key (⚠️ visible in `ps`). Auto-loads into ssh-agent. |
 | `-o, --old-passphrase <pw>` | Passphrase for the old key. Temporarily decrypted for step 6. |
-| `-y, --yes` | Non-interactive mode. Requires `-k`, `-s`. Auto-confirms all prompts. |
+| `-y, --yes` | Non-interactive mode. Requires `-k`. Without `-s`, runs local-only. |
 | `-h, --help` | Show help |
 
 If `-k` or `-s` are omitted, the corresponding interactive prompts appear.
+Leave the server prompt empty for local-only mode (rotate key locally, print
+public key with manual deployment instructions).
 
 Interactive 11-step workflow:
 
