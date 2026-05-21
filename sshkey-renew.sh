@@ -34,6 +34,7 @@ PASSPHRASE=""
 OLD_PASSPHRASE=""
 AGENT_LOADED=false
 OLD_STRIPPED=false
+YES_MODE=false
 
 
 # ---------------------------------------------------------------------------
@@ -76,9 +77,18 @@ run_scp_old_backup() {
 
 confirm() {
     local prompt="$1"
+    local default="${2:-N}"
     local answer
-    read -r -p "$prompt [y/N] " answer
-    [[ "$answer" =~ ^[Yy]$ ]]
+    if [[ "$YES_MODE" == true ]]; then
+        return 0
+    fi
+    if [[ "$default" == "Y" ]]; then
+        read -r -p "$prompt [Y/n] " answer
+        [[ -z "$answer" || "$answer" =~ ^[Yy]$ ]]
+    else
+        read -r -p "$prompt [y/N] " answer
+        [[ "$answer" =~ ^[Yy]$ ]]
+    fi
 }
 
 # ---------------------------------------------------------------------------
@@ -100,10 +110,13 @@ Options:
                           Passphrase for the OLD key. Required for fully hands-off
                           renewal. Key is temporarily decrypted for step 6, then
                           re-encrypted after.
+  -y, --yes              Auto-confirm all prompts (non-interactive mode).
+                          Requires -k and -s to be set.
   -h, --help            Show this help message
 
 If -k/--key is omitted, you will be prompted to select a key.
 If -s/--server is omitted, you will be prompted to enter server(s).
+-y/--yes implies all required arguments are provided via CLI.
 
 Examples:
   $(basename "$0") -k id_ed25519 -s user@mx1.example.com -s user@web2.example.com
@@ -139,6 +152,8 @@ parse_args() {
                 OLD_PASSPHRASE="$2"; shift 2 ;;
             --old-passphrase=*)
                 OLD_PASSPHRASE="${1#*=}"; shift ;;
+            -y|--yes)
+                YES_MODE=true; shift ;;
             -h|--help)
                 usage ;;
             --)
@@ -276,6 +291,11 @@ step4_contingency_check() {
     echo "Servers to update:"
     for s in "${SERVERS[@]}"; do echo "  - ${s}"; done
     echo ""
+
+    if [[ "$YES_MODE" == true ]]; then
+        log "Contingency check skipped (non-interactive mode)."
+        return
+    fi
 
     if ! confirm "Do you have an open SSH session to each of these servers?"; then
         echo "Please open SSH sessions now in another terminal, then press Enter."
@@ -569,7 +589,7 @@ step10_cleanup() {
 
     [[ ${#SERVERS[@]} -gt 0 ]] || { warn "No successfully updated servers. Keeping backups."; return; }
 
-    confirm "Remove remote backup authorized_keys files?" || {
+    confirm "Remove remote backup authorized_keys files?" Y || {
         info "Remote backups kept."
         REPORT_LINES+=("Cleanup: remote backups kept")
         return
@@ -640,6 +660,11 @@ main() {
     echo ""
 
     mkdir -p "$SSH_DIR"
+
+    if [[ "$YES_MODE" == true ]]; then
+        [[ -n "$CLI_KEY" ]] || die "-y requires -k/--key to be set."
+        [[ ${#SERVERS[@]} -gt 0 ]] || die "-y requires -s/--server to be set."
+    fi
 
     if [[ -n "$CLI_KEY" ]]; then
         resolve_key "$CLI_KEY"

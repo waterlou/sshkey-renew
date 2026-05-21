@@ -24,6 +24,8 @@ Options:
 | `-k, --key <key>` | SSH key to renew (filename in `~/.ssh/` or absolute path) |
 | `-s, --server <host>` | Target server(s); can be repeated or space-separated |
 | `-p, --passphrase <pw>` | Passphrase for the new key (⚠️ visible in `ps`). Auto-loads into ssh-agent. |
+| `-o, --old-passphrase <pw>` | Passphrase for the old key. Temporarily decrypted for step 6. |
+| `-y, --yes` | Non-interactive mode. Requires `-k`, `-s`. Auto-confirms all prompts. |
 | `-h, --help` | Show help |
 
 If `-k` or `-s` are omitted, the corresponding interactive prompts appear.
